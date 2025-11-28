@@ -1,0 +1,239 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+local FOVRadius = 150
+local AimbotEnabled = false
+local ESPEnabled = false
+local AimSpeed = 500 -- 0-1000 (maior = mais rápido)
+local PredictionFactor = 500 -- 0-1000 (maior = mais preciso)
+local SmoothAimEnabled = true
+local SpinEnabled = false
+
+local Random = Random.new()
+local ESPHighlights = {}
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "ArsenalHackUI"
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local Panel = Instance.new("Frame", ScreenGui)
+Panel.Size = UDim2.new(0, 280, 0, 450)
+Panel.Position = UDim2.new(0, 20, 0, 100)
+Panel.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+Panel.BorderSizePixel = 0
+Panel.Active = true
+Panel.Draggable = true
+Panel.Visible = true
+
+local togglePanelButton = Instance.new("TextButton", ScreenGui)
+togglePanelButton.Size = UDim2.new(0, 100, 0, 30)
+togglePanelButton.Position = UDim2.new(0, 20, 0, 60)
+togglePanelButton.Text = "Fechar Menu"
+togglePanelButton.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+togglePanelButton.TextColor3 = Color3.new(1, 1, 1)
+togglePanelButton.Font = Enum.Font.SourceSans
+togglePanelButton.TextSize = 18
+
+togglePanelButton.MouseButton1Click:Connect(function()
+    Panel.Visible = not Panel.Visible
+    togglePanelButton.Text = Panel.Visible and "Fechar Menu" or "Abrir Menu"
+end)
+
+-- Labels para mostrar valores atuais (0-1000)
+local speedLabel = Instance.new("TextLabel", Panel)
+speedLabel.Size = UDim2.new(1, -20, 0, 25)
+speedLabel.Position = UDim2.new(0, 10, 0, 240)
+speedLabel.BackgroundTransparency = 1
+speedLabel.Text = "Velocidade: " .. AimSpeed .. "/1000"
+speedLabel.TextColor3 = Color3.new(0, 1, 0)
+speedLabel.TextScaled = true
+speedLabel.Font = Enum.Font.SourceSansBold
+
+local precisionLabel = Instance.new("TextLabel", Panel)
+precisionLabel.Size = UDim2.new(1, -20, 0, 25)
+precisionLabel.Position = UDim2.new(0, 10, 0, 310)
+precisionLabel.BackgroundTransparency = 1
+precisionLabel.Text = "Precisão: " .. PredictionFactor .. "/1000"
+precisionLabel.TextColor3 = Color3.new(1, 1, 0)
+precisionLabel.TextScaled = true
+precisionLabel.Font = Enum.Font.SourceSansBold
+
+local function CreateButton(parent, posY, text, callback)
+    local btn = Instance.new("TextButton", parent)
+    btn.Size = UDim2.new(1, -20, 0, 25)
+    btn.Position = UDim2.new(0, 10, 0, posY)
+    btn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+    btn.TextColor3 = Color3.new(1, 1, 1)
+    btn.Text = text
+    btn.AutoButtonColor = true
+    btn.Font = Enum.Font.SourceSans
+    btn.TextSize = 14
+    btn.MouseButton1Click:Connect(callback)
+    return btn
+end
+
+-- *** BOTÕES DE VELOCIDADE (0-1000) ***
+local speedUpBtn = CreateButton(Panel, 275, "➕ +100 Velocidade", function()
+    AimSpeed = math.min(1000, AimSpeed + 100)
+    speedLabel.Text = "Velocidade: " .. AimSpeed .. "/1000"
+end)
+
+local speedDownBtn = CreateButton(Panel, 305, "➖ -100 Velocidade", function()
+    AimSpeed = math.max(0, AimSpeed - 100)
+    speedLabel.Text = "Velocidade: " .. AimSpeed .. "/1000"
+end)
+
+-- *** BOTÕES DE PRECISÃO (0-1000) ***
+local precisionUpBtn = CreateButton(Panel, 345, "🎯 +100 Precisão", function()
+    PredictionFactor = math.min(1000, PredictionFactor + 100)
+    precisionLabel.Text = "Precisão: " .. PredictionFactor .. "/1000"
+end)
+
+local precisionDownBtn = CreateButton(Panel, 375, "📍 -100 Precisão", function()
+    PredictionFactor = math.max(0, PredictionFactor - 100)
+    precisionLabel.Text = "Precisão: " .. PredictionFactor .. "/1000"
+end)
+
+-- Botões originais
+local toggleAimbotButton = CreateButton(Panel, 50, "🎯 Aimbot", function()
+    AimbotEnabled = not AimbotEnabled
+    toggleAimbotButton.Text = AimbotEnabled and "❌ Aimbot OFF" or "🎯 Aimbot"
+end)
+
+local toggleESPButton = CreateButton(Panel, 85, "👁️ ESP", function()
+    ESPEnabled = not ESPEnabled
+    toggleESPButton.Text = ESPEnabled and "❌ ESP OFF" or "👁️ ESP"
+end)
+
+local toggleSmoothAimButton = CreateButton(Panel, 120, "✨ Suave", function()
+    SmoothAimEnabled = not SmoothAimEnabled
+    toggleSmoothAimButton.Text = SmoothAimEnabled and "❌ Suavidade OFF" or "✨ Suavidade"
+end)
+
+local toggleSpinButton = CreateButton(Panel, 155, "🔄 Girar", function()
+    SpinEnabled = not SpinEnabled
+    toggleSpinButton.Text = SpinEnabled and "❌ Spin OFF" or "🔄 Spin"
+end)
+
+-- Resto do código ESP, Aimbot, etc. continua igual...
+local function UpdateESP()
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Team ~= LocalPlayer.Team then
+            local char = player.Character
+            local humanoid = char and char:FindFirstChild("Humanoid")
+            if char and humanoid and humanoid.Health > 0 then
+                if ESPEnabled then
+                    if not ESPHighlights[player] then
+                        local highlight = Instance.new("Highlight")
+                        highlight.Adornee = char
+                        highlight.FillColor = Color3.new(1, 0, 0)
+                        highlight.OutlineColor = Color3.new(0, 0, 0)
+                        highlight.Parent = char
+                        ESPHighlights[player] = highlight
+                    end
+                else
+                    if ESPHighlights[player] then
+                        ESPHighlights[player]:Destroy()
+                        ESPHighlights[player] = nil
+                    end
+                end
+            elseif ESPHighlights[player] then
+                ESPHighlights[player]:Destroy()
+                ESPHighlights[player] = nil
+            end
+        elseif ESPHighlights[player] then
+            ESPHighlights[player]:Destroy()
+            ESPHighlights[player] = nil
+        end
+    end
+end
+
+local function IsVisible(target)
+    local origin = Camera.CFrame.Position
+    local character = target.Character
+    if not character then return false end
+    local head = character:FindFirstChild("Head")
+    if not head then return false end
+    local direction = (head.Position - origin).Unit * 500
+    local raycastParams = RaycastParams.new()
+    raycastParams.FilterDescendantsInstances = {LocalPlayer.Character}
+    raycastParams.FilterType = Enum.RaycastFilterType.Blacklist
+    raycastParams.IgnoreWater = true
+    local raycastResult = Workspace:Raycast(origin, direction, raycastParams)
+    if raycastResult then
+        return raycastResult.Instance:IsDescendantOf(character)
+    end
+    return false
+end
+
+local function GetClosestEnemy()
+    local center = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+    local closestPlayer = nil
+    local shortestDistance = FOVRadius
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Team ~= LocalPlayer.Team then
+            local char = player.Character
+            if char and char:FindFirstChild("Head") and char:FindFirstChild("Humanoid") and char.Humanoid.Health > 0 then
+                local screenPos, onScreen = Camera:WorldToViewportPoint(char.Head.Position)
+                if onScreen and IsVisible(player) then
+                    local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                    if dist < shortestDistance then
+                        shortestDistance = dist
+                        closestPlayer = player
+                    end
+                end
+            end
+        end
+    end
+    return closestPlayer
+end
+
+local function AimAt(target)
+    if not target or not target.Character then return end
+    local hrp = target.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    
+    local normalizedSpeed = math.clamp(AimSpeed / 1000, 0.01, 1)
+    local normalizedPrediction = math.clamp(PredictionFactor / 1000, 0, 1)
+    
+    local predictedPos = hrp.Position + (hrp.Velocity * normalizedPrediction)
+    local deviation = Vector3.new(
+        (Random:NextNumber() - 0.5) * (1 - normalizedPrediction) * 1.2,
+        (Random:NextNumber() - 0.5) * (1 - normalizedPrediction) * 1.2,
+        (Random:NextNumber() - 0.5) * (1 - normalizedPrediction) * 1.2
+    )
+    predictedPos = predictedPos + deviation
+    local currentCFrame = Camera.CFrame
+    local targetCFrame = CFrame.new(currentCFrame.Position, predictedPos)
+    Camera.CFrame = currentCFrame:Lerp(targetCFrame, normalizedSpeed)
+end
+
+RunService.RenderStepped:Connect(function()
+    if SpinEnabled and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+        local hrp = LocalPlayer.Character.HumanoidRootPart
+        hrp.CFrame = hrp.CFrame * CFrame.Angles(0, math.rad(10), 0)
+    end
+
+    if AimbotEnabled then
+        local target = GetClosestEnemy()
+        if target then
+            AimAt(target)
+        end
+    end
+
+    if ESPEnabled then
+        UpdateESP()
+    else
+        for player, h in pairs(ESPHighlights) do
+            if h then h:Destroy() end
+        end
+        ESPHighlights = {}
+    end
+end)
+
+print("🎯 Arsenal Hack Completo - Botões Funcionando!")
